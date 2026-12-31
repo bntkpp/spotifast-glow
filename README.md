@@ -3,11 +3,16 @@
 Un cliente de Spotify para Windows, ligero y con otro diseño. Es una versión modificada de
 [Spotifast](https://github.com/crmne/spotifast), de Carmine Paolino, hecha en Rust y sin navegador dentro.
 
+[![Video de Spotifast Glow](docs/glow/demo.webp)](docs/glow/demo.mp4)
+
+**[Ver el video en Full HD](docs/glow/demo.mp4)** (30 segundos, sin sonido)
+
 ![Pantalla de inicio](docs/glow/inicio.png)
 
 ![Letras a pantalla completa](docs/glow/letras.png)
 
-*Capturas con datos de ejemplo.*
+*Las capturas usan datos de ejemplo. En el video, la página de Bryartz es la app real sonando; el inicio y la letra
+son de ejemplo.*
 
 - **Gasta poco:** 134 MB de RAM con música sonando, frente a 655–813 MB de Spotify oficial en el mismo PC
   (medición corta, del 30 de diciembre de 2026; en el tuyo puede variar).
