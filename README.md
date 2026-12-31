@@ -20,14 +20,20 @@ Un cliente de Spotify para Windows, ligero y con otro diseño. Es una versión m
 
 ## Instalar
 
-1. Descarga `spotifast-glow-windows-x64.zip` desde
-   [Releases](https://github.com/bntkpp/spotifast-glow/releases/latest).
-2. Haz clic derecho en el zip, elige **Extraer todo** y guarda la carpeta donde quieras.
-3. Abre `spotifast.exe`. No hay instalador.
+1. Descarga
+   **[spotifast-glow-instalador.exe](https://github.com/bntkpp/spotifast-glow/releases/latest/download/spotifast-glow-instalador.exe)**.
+2. Ábrelo y pulsa **Siguiente**. No pide permisos de administrador.
+3. Se crea un acceso directo en el escritorio y en el menú Inicio.
 
-Windows puede mostrar **"Windows protegió su PC"** porque el programa no está firmado con un certificado de pago.
-Si confías en quien te lo pasó, pulsa **Más información → Ejecutar de todas formas**. Si no, puedes
-[compilarlo tú](#compilarlo-tú).
+Necesitas Windows 10 u 11 de 64 bits. Windows puede mostrar **"Windows protegió su PC"** porque el programa no está
+firmado con un certificado de pago. Si confías en quien te lo pasó, pulsa **Más información → Ejecutar de todas
+formas**. Si no, puedes [compilarlo tú](#compilarlo-tú).
+
+¿Prefieres no instalar nada? En [Releases](https://github.com/bntkpp/spotifast-glow/releases/latest) también hay un zip:
+extráelo y abre `spotifast.exe`.
+
+**Para desinstalarla:** Configuración de Windows → Aplicaciones → Spotifast Glow. Tu sesión y tus ajustes se quedan
+guardados en `%APPDATA%\paolino\spotifast` y `%LOCALAPPDATA%\paolino\spotifast`, que comparte con Spotifast oficial.
 
 ## Primer uso (unos 5 minutos)
 
@@ -96,7 +102,7 @@ versión, abre un [issue aquí](https://github.com/bntkpp/spotifast-glow/issues)
 ## Actualizaciones
 
 Esta versión **no se actualiza sola**. Las nuevas aparecerán en
-[Releases](https://github.com/bntkpp/spotifast-glow/releases): cierra la app con `Ctrl+Q` y reemplaza `spotifast.exe`.
+[Releases](https://github.com/bntkpp/spotifast-glow/releases): descarga el instalador nuevo y ábrelo. Él mismo cierra la app y la reemplaza.
 Tu sesión y tus ajustes se conservan.
 
 No actives la búsqueda de actualizaciones en Ajustes: instalaría Spotifast oficial encima y perderías este diseño.
