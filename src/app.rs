@@ -20433,7 +20433,7 @@ mod tests {
                     };
                 let page = crate::ui::topbar::least_width(&ctx);
                 assert!(
-                    panels + page <= width + 0.5,
+                    crate::ui::rail::WIDTH + panels + page <= width + 0.5,
                     "panels {panels} crowd page {page} at {width}, sidebar={sidebar}, right={right}"
                 );
                 assert_eq!(app.settings.sidebar_width, 400.0);
@@ -20507,7 +20507,8 @@ mod tests {
                         .size()
                         .x as f64
                 };
-                let page = panel("sidebar")..=f64::from(width) - panel("queue-panel");
+                let page = f64::from(crate::ui::rail::WIDTH) + panel("sidebar")
+                    ..=f64::from(width) - panel("queue-panel");
                 // A Mac's window buttons sit above the bar's own row.
                 let bar =
                     f64::from(crate::theme::top_bar_height() + crate::theme::titlebar_inset(&ctx));
@@ -20527,7 +20528,7 @@ mod tests {
                     .filter(|(_, at)| at.y1 <= bar && at.x0 >= *page.start() && at.x0 < *page.end())
                     .collect();
                 controls.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
-                assert!(controls.len() >= 4, "{controls:?}");
+                assert!(controls.len() >= 3, "{controls:?}");
                 assert!(
                     controls
                         .iter()
@@ -20591,14 +20592,15 @@ mod tests {
         let sidebar = panel(&ctx, "sidebar");
         let queue = panel(&ctx, "queue-panel");
         assert!(
-            sidebar + queue + least <= 1000.5,
+            crate::ui::rail::WIDTH + sidebar + queue + least <= 1000.5,
             "the page keeps {} of the {least} points its bar needs",
             1000.0 - sidebar - queue
         );
         assert!(sidebar >= 210.0 && queue >= crate::theme::SIDE_PANEL_MIN_WIDTH);
         assert_eq!(app.settings.sidebar_width, 400.0);
         assert_eq!(app.settings.queue_width, 500.0);
-        let min = (210.0 + crate::theme::SIDE_PANEL_MIN_WIDTH + least).round();
+        let min =
+            (crate::ui::rail::WIDTH + 210.0 + crate::theme::SIDE_PANEL_MIN_WIDTH + least).round();
         assert!(
             commands.iter().any(|command| matches!(
                 command,
@@ -22035,6 +22037,7 @@ mod tests {
     fn choosing_the_custom_title_bar_recreates_only_the_main_window() {
         let mut app = headless_app();
         let ctx = egui::Context::default();
+        app.settings.custom_titlebar = false;
         app.apply(Action::SetCustomTitlebar(true), &ctx);
         assert!(app.settings.custom_titlebar);
         assert!(app.switch_intent, "the main window is replaced");
@@ -33189,10 +33192,13 @@ mod tests {
                 assert!(shown_at.is_none(), "it stays once shown, gone at {width}");
             }
             let friends = button("Listening activity").expect("Listening activity");
-            assert!(friends.y1 < 100.0, "in the top bar at {width}");
+            assert!(
+                friends.x1 <= f64::from(crate::ui::rail::WIDTH),
+                "on the rail at {width}"
+            );
         }
-        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 840.0));
-        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 920.0));
+        assert!(button_at.is_some_and(|width| width > 760.0 && width <= 896.0));
+        assert!(shown_at.is_some_and(|width| Some(width) > button_at && width <= 976.0));
         app.backend.shutdown();
     }
 
@@ -37280,7 +37286,8 @@ mod tests {
 
                 // Let the initial one-shot positioning and any scroll animation settle.
                 let mut time = 0.0;
-                for _ in 0..8 {
+                // Long enough for the full-screen controls to fade as well.
+                for _ in 0..20 {
                     let _ = run_frame(&mut app, time);
                     time += 0.2;
                 }
@@ -37393,7 +37400,8 @@ mod tests {
                 };
 
                 let mut time = 0.0;
-                for _ in 0..8 {
+                // Long enough for the full-screen controls to fade as well.
+                for _ in 0..20 {
                     let _ = run_frame(&mut app, time);
                     time += 0.2;
                 }

@@ -19,6 +19,7 @@ pub mod player_bar;
 mod prerelease;
 pub mod queue;
 pub mod radio;
+pub mod rail;
 pub mod search;
 pub mod settings;
 pub mod show;
@@ -97,10 +98,28 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
-    player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {
-        lyrics::fullscreen(app, ui);
+        lyrics::fullscreen_backdrop(app, ui);
+        let controls = lyrics::controls_opacity(ui.ctx());
+        if controls > 0.0 {
+            ui.set_opacity(controls);
+            player_bar::show(app, ui);
+            ui.set_opacity(1.0);
+        } else {
+            // Its room stays, so nothing moves as the bar comes and goes.
+            egui::Panel::bottom("player-bar")
+                .exact_size(theme::PLAYER_BAR_HEIGHT)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new())
+                .show(ui, |_| {});
+        }
+        lyrics::fullscreen(app, ui, controls);
     } else {
+        lyrics::forget_controls(ui.ctx());
+        window_glow(app, ui);
+        rail::show(app, ui);
+        player_bar::show(app, ui);
         if app.settings.sidebar_visible {
             sidebar::show(app, ui);
         }
@@ -177,7 +196,7 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
         && app.user.is_some()
         && app.soloist_view() == crate::app::SoloistView::App;
     let width = main_min_width(
-        topbar::least_width(ctx),
+        topbar::least_width(ctx) + if panels { rail::WIDTH } else { 0.0 },
         panels && app.settings.sidebar_visible,
         panels && (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel),
         ctx.input(|input| input.viewport().monitor_size.map(|size| size.x)),
@@ -293,6 +312,19 @@ where
     }
 }
 
+/// The window's own background: the playing cover, blurred and faint, behind
+/// every panel.
+fn window_glow(app: &mut App, ui: &egui::Ui) {
+    let palette = app.palette;
+    let rect = ui.max_rect();
+    ui.painter().rect_filled(rect, 0.0, palette.window);
+    if let Some(glow) = lyrics::glow(app, ui.ctx()) {
+        let strength = if palette.dark { 0.15 } else { 0.22 };
+        let tint = Color32::WHITE.gamma_multiply(strength);
+        lyrics::paint_glow(ui, glow, rect, CornerRadius::ZERO, tint);
+    }
+}
+
 fn page_tint(app: &mut App) -> Option<Color32> {
     let page = app.page().clone();
     let image = match &page {
@@ -345,8 +377,9 @@ fn page_tint(app: &mut App) -> Option<Color32> {
 fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tint = page_tint(app);
+    let glows = lyrics::glow(app, ui.ctx()).is_some();
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(Frame::new())
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();
@@ -366,7 +399,10 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 if app.album_pages.get(id).is_some_and(|page| page.prerelease.is_some()));
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
-            if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
+            if !countdown
+                && !(overview && glows)
+                && let Some((top, bottom)) = header_wash(&palette, overview, tint)
+            {
                 widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
@@ -607,7 +643,7 @@ fn header_wash(
 ) -> Option<(Color32, Color32)> {
     if let Some(art) = art {
         let strength = if overview { 0.45 } else { 0.85 };
-        return Some((blend(palette.window, art, strength), palette.window));
+        return Some((blend(palette.window, art, strength), Color32::TRANSPARENT));
     }
     (palette.tint.a() > 0).then_some((palette.tint, Color32::TRANSPARENT))
 }
@@ -719,6 +755,16 @@ pub(super) fn window_controls_reservation(
 /// buttons in the text colour on the hover surface.
 fn caption_buttons(ui: &mut egui::Ui, palette: &theme::Palette, locale: crate::i18n::Locale) {
     use crate::i18n::gettext;
+    let room = fastframe_titlebar::footprint(ui.ctx(), theme::CUSTOM_TOP_BAR_HEIGHT);
+    if cfg!(windows) && room.right > 0.0 {
+        // One rounded pill behind the three buttons.
+        let window = ui.ctx().content_rect();
+        let pill = Rect::from_min_max(
+            egui::pos2(window.right() - room.right, window.top() + 10.0),
+            egui::pos2(window.right() - 5.0, window.top() + 42.0),
+        );
+        ui.painter().rect_filled(pill, 16.0, palette.veil(false));
+    }
     let style = fastframe_titlebar::Style {
         icon: if cfg!(target_os = "linux") {
             palette.text

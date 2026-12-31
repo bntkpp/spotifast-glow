@@ -3836,10 +3836,12 @@ pub fn thin_slider_at(
         );
         let fill = if active { palette.accent } else { palette.text };
         ui.painter().rect_filled(filled, 2.0, fill);
-        if active {
-            ui.painter()
-                .circle_filled(pos2(filled.right(), bar.center().y), 6.0, palette.text);
-        }
+        // The knob always shows, in a soft halo, and grows under the pointer.
+        let knob = pos2(filled.right(), bar.center().y);
+        ui.painter()
+            .circle_filled(knob, 8.0, palette.text.gamma_multiply(0.16));
+        ui.painter()
+            .circle_filled(knob, if active { 6.0 } else { 4.0 }, palette.text);
     }
     event
 }
@@ -4020,16 +4022,13 @@ pub fn search_field(
     let height = 34.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
-    let fill = if has_focus {
-        palette.surface_hover
-    } else {
-        palette.surface
-    };
-    ui.painter().rect_filled(rect, height / 2.0, fill);
+    let fill = palette.veil(has_focus);
+    ui.painter()
+        .rect_filled(rect, f32::from(theme::RADIUS), fill);
     if has_focus {
         ui.painter().rect_stroke(
             rect,
-            height / 2.0,
+            f32::from(theme::RADIUS),
             Stroke::new(1.5, palette.text.gamma_multiply(0.6)),
             egui::StrokeKind::Inside,
         );

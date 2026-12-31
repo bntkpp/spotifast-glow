@@ -10155,7 +10155,7 @@ mod tests {
         app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
         app.lyrics_following = false;
         // Light differs from the dark palette this view is always drawn in.
-        let accent = crate::theme::Palette::light().accent;
+        let light_text = crate::theme::Palette::dark().text;
         ctx.set_theme(egui::Theme::Light);
         let mut sizes = Vec::new();
         let mut sung = None;
@@ -10196,7 +10196,11 @@ mod tests {
         }
         app.backend.shutdown();
         assert_eq!(sizes[0], sizes[1], "highlighting must not rewrap a line");
-        assert_eq!(sung, Some(accent), "the sung line takes the theme's accent");
+        assert_eq!(
+            sung,
+            Some(light_text),
+            "the sung line is in full light text"
+        );
     }
 
     #[test]
@@ -11697,7 +11701,7 @@ mod tests {
             frame(&ctx, &mut app);
         }
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(100.0, 755.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11771,7 +11775,7 @@ mod tests {
 
         // Drag the now-playing song from the bottom-left player, same
         // starting point as the equivalent playlist-insert test.
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(100.0, 755.0);
         frame_events(
             &ctx,
             &mut app,
@@ -11841,7 +11845,7 @@ mod tests {
         // close/save buttons and tab chips.
         let end = egui::pos2(1100.0, 300.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(100.0, 755.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12465,7 +12469,7 @@ mod tests {
         let button = bounds_of(button);
 
         let drag_to = |app: &mut App, end: egui::Pos2| {
-            let start = egui::pos2(40.0, 755.0);
+            let start = egui::pos2(100.0, 755.0);
             frame_events(
                 &ctx,
                 app,
@@ -12556,7 +12560,7 @@ mod tests {
         let target_row = row_rect("Queued 1");
         let end = egui::pos2(target_row.left() + 130.0, target_row.top() + 1.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(100.0, 755.0);
         frame_events(
             &ctx,
             &mut app,
@@ -12634,7 +12638,7 @@ mod tests {
         // still appends at the end, ignoring the row it landed on.
         let end = egui::pos2(bounds.x0 as f32 + 130.0, bounds.y0 as f32 + 2.0);
 
-        let start = egui::pos2(40.0, 755.0);
+        let start = egui::pos2(100.0, 755.0);
         frame_events(
             &ctx,
             &mut app,
@@ -13243,7 +13247,7 @@ mod tests {
             let tree = accessible_frame(&ctx, &mut app, vec![]);
             let target = row(&tree, "Liked Songs").center();
             app.saved.insert("spotify:track:trk0".into(), false);
-            let source = egui::pos2(40.0, 755.0);
+            let source = egui::pos2(100.0, 755.0);
             accessible_frame(
                 &ctx,
                 &mut app,
@@ -13348,7 +13352,7 @@ mod tests {
                         let row = row_rect(source_item.name());
                         egui::pos2(row.left() + 80.0, row.center().y)
                     } else {
-                        egui::pos2(40.0, 755.0)
+                        egui::pos2(100.0, 755.0)
                     };
                     let row = row_rect(&format!("Destination {}", position.min(3)));
                     let end = egui::pos2(
@@ -15298,11 +15302,11 @@ mod tests {
                     "zoom {zoom}, repaint {step}: the menu held still"
                 );
             }
-            // It still ends at the avatar, within two pixels.
-            let avatar_right = bounds.expect("the avatar's bounds").x1 as f32;
+            // It still starts at the avatar, within two pixels.
+            let avatar_left = bounds.expect("the avatar's bounds").x0 as f32;
             assert!(
-                (first.right() - avatar_right).abs() <= 2.0 / zoom,
-                "zoom {zoom}: the menu {first:?} ends at the avatar's right edge {avatar_right}"
+                (first.left() - avatar_left).abs() <= 2.0 / zoom,
+                "zoom {zoom}: the menu {first:?} starts at the avatar's left edge {avatar_left}"
             );
             app.backend.shutdown();
         }

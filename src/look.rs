@@ -152,7 +152,7 @@ impl ButtonStyle for PlayIconStyle {
 }
 
 /// The muted rounded button of row and header actions: a surface fill
-/// that lifts on hover, inverted while selected.
+/// that lifts on hover and stays lifted while selected.
 pub struct SoftStyle;
 
 impl ButtonStyle for SoftStyle {
@@ -160,18 +160,18 @@ impl ButtonStyle for SoftStyle {
         let theme = button.tokens();
         let state = button.state;
         let fill = if state.selected {
-            theme.foreground
+            theme.foreground.gamma_multiply(0.17)
         } else if state.hovered {
-            theme.secondary.hover
+            theme.foreground.gamma_multiply(0.11)
         } else {
-            theme.secondary.background
+            theme.foreground.gamma_multiply(0.05)
         };
-        let text = if state.selected {
-            theme.background
-        } else {
+        let text = if state.selected || state.hovered {
             theme.foreground
+        } else {
+            theme.foreground.gamma_multiply(0.78)
         };
-        button.paint_frame(button.rect.height() / 2.0, fill, None);
+        button.paint_frame(f32::from(RADIUS), fill, None);
         button.paint_content(ui, text, false);
         focus_ring(ui, button);
     }

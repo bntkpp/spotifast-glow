@@ -532,7 +532,7 @@ impl Default for Settings {
             art_expanded: false,
             sidebar_compact: false,
             sidebar_grid: false,
-            sidebar_width: 250.0,
+            sidebar_width: 330.0,
             lyrics_width: 360.0,
             queue_width: 360.0,
             tracklist_compact: false,
@@ -548,8 +548,9 @@ impl Default for Settings {
             tray_icon: TrayIcon::Colour,
             mac_notch_widget: false,
             mac_show_in_dock: true,
-            check_for_updates: true,
-            update_automatically: true,
+            // Off in this build: the official releases would replace it.
+            check_for_updates: false,
+            update_automatically: false,
             newest_run: None,
             pinned_contexts: Vec::new(),
             liked_songs_pinned: true,
@@ -559,7 +560,8 @@ impl Default for Settings {
             zoom: 1.0,
             winamp_window: false,
             winamp_show_taskbar: true,
-            custom_titlebar: false,
+            // The window buttons are part of this design's header.
+            custom_titlebar: cfg!(windows),
             // New installs open the mini player in our own wide skin; a file
             // that says null keeps the classic one it chose.
             skin: Some(crate::skin::WIDE.into()),

@@ -42,21 +42,21 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            window: Color32::from_rgb(0x0f, 0x11, 0x14),
-            panel: Color32::from_rgb(0x15, 0x18, 0x1c),
-            surface: Color32::from_rgb(0x1d, 0x21, 0x27),
-            surface_hover: Color32::from_rgb(0x26, 0x2b, 0x33),
-            surface_active: Color32::from_rgb(0x2f, 0x35, 0x3f),
-            outline: Color32::from_rgb(0x2a, 0x30, 0x38),
-            text: Color32::from_rgb(0xf2, 0xf4, 0xf6),
-            secondary: Color32::from_rgb(0xa9, 0xb1, 0xbc),
-            dim: Color32::from_rgb(0x6e, 0x77, 0x84),
-            accent: Color32::from_rgb(0x1e, 0xd7, 0x60),
-            accent_hover: Color32::from_rgb(0x3c, 0xe8, 0x7a),
-            on_accent: Color32::from_rgb(0x0a, 0x14, 0x0e),
+            window: Color32::from_rgb(0x16, 0x15, 0x19),
+            panel: Color32::from_rgb(0x1c, 0x1b, 0x20),
+            surface: Color32::from_rgb(0x2e, 0x2c, 0x33),
+            surface_hover: Color32::from_rgb(0x39, 0x36, 0x3f),
+            surface_active: Color32::from_rgb(0x45, 0x42, 0x4c),
+            outline: Color32::from_rgb(0x38, 0x35, 0x3e),
+            text: Color32::from_rgb(0xf5, 0xf4, 0xf7),
+            secondary: Color32::from_rgb(0xb5, 0xb2, 0xbb),
+            dim: Color32::from_rgb(0x81, 0x7d, 0x89),
+            accent: Color32::from_rgb(0x3d, 0xea, 0x7c),
+            accent_hover: Color32::from_rgb(0x66, 0xf2, 0x99),
+            on_accent: Color32::from_rgb(0x06, 0x18, 0x0c),
             danger: Color32::from_rgb(0xf5, 0x71, 0x7f),
             warning: Color32::from_rgb(0xf2, 0xb8, 0x5c),
-            overlay: Color32::from_rgb(0x22, 0x27, 0x2e),
+            overlay: Color32::from_rgb(0x26, 0x24, 0x2a),
             shadow: Color32::from_black_alpha(140),
             tint: Color32::TRANSPARENT,
         }
@@ -65,24 +65,34 @@ impl Palette {
     pub fn light() -> Self {
         Self {
             dark: false,
-            window: Color32::from_rgb(0xf8, 0xf9, 0xfb),
+            window: Color32::from_rgb(0xf6, 0xf5, 0xf8),
             panel: Color32::from_rgb(0xff, 0xff, 0xff),
-            surface: Color32::from_rgb(0xee, 0xf0, 0xf3),
-            surface_hover: Color32::from_rgb(0xe3, 0xe6, 0xeb),
-            surface_active: Color32::from_rgb(0xd7, 0xdb, 0xe1),
-            outline: Color32::from_rgb(0xdd, 0xe1, 0xe6),
-            text: Color32::from_rgb(0x14, 0x17, 0x1a),
-            secondary: Color32::from_rgb(0x53, 0x5b, 0x66),
-            dim: Color32::from_rgb(0x8b, 0x93, 0x9e),
-            accent: Color32::from_rgb(0x15, 0xa6, 0x4a),
-            accent_hover: Color32::from_rgb(0x12, 0x8f, 0x40),
-            on_accent: Color32::WHITE,
+            surface: Color32::from_rgb(0xeb, 0xe9, 0xee),
+            surface_hover: Color32::from_rgb(0xe0, 0xdd, 0xe4),
+            surface_active: Color32::from_rgb(0xd4, 0xd0, 0xd9),
+            outline: Color32::from_rgb(0xdc, 0xd9, 0xe0),
+            text: Color32::from_rgb(0x18, 0x16, 0x1b),
+            secondary: Color32::from_rgb(0x56, 0x52, 0x5d),
+            dim: Color32::from_rgb(0x8b, 0x86, 0x93),
+            accent: Color32::from_rgb(0x12, 0x8a, 0x43),
+            accent_hover: Color32::from_rgb(0x0f, 0x75, 0x38),
+            on_accent: Color32::from_rgb(0xff, 0xff, 0xff),
             danger: Color32::from_rgb(0xd6, 0x3b, 0x4c),
-            warning: Color32::from_rgb(0xb8, 0x7a, 0x14),
+            warning: Color32::from_rgb(0xa8, 0x6c, 0x0c),
             overlay: Color32::from_rgb(0xff, 0xff, 0xff),
             shadow: Color32::from_black_alpha(50),
             tint: Color32::TRANSPARENT,
         }
+    }
+
+    /// The fill of a side panel: clear enough for the window's glow to show.
+    pub fn glass(&self) -> Color32 {
+        self.panel.gamma_multiply(0.55)
+    }
+
+    /// A tile's fill over the glow, a faint veil of the text's own colour.
+    pub fn veil(&self, hovered: bool) -> Color32 {
+        self.text.gamma_multiply(if hovered { 0.13 } else { 0.07 })
     }
 
     /// The hover fill of a disc filled with `text`, such as the play button.
@@ -260,7 +270,8 @@ pub const ROW_HEIGHT: f32 = 56.0;
 pub const COMPACT_ROW_HEIGHT: f32 = 48.0;
 /// The compact track list: one line, no cover.
 pub const THIN_ROW_HEIGHT: f32 = 36.0;
-pub const PLAYER_BAR_HEIGHT: f32 = 88.0;
+/// The floating player card and the margin around it.
+pub const PLAYER_BAR_HEIGHT: f32 = 104.0;
 /// The narrowest either right-hand panel goes. The queue and the lyrics
 /// take the same edge and swap places there, so a width that suits one
 /// has to suit the other, or the window would jump on the swap.
@@ -1030,6 +1041,27 @@ pub fn soft_button(
     ui.add(button)
 }
 
+/// One of a row of tabs: a [`soft_button`] while chosen, bare text otherwise.
+pub fn tab_button(ui: &mut egui::Ui, palette: &Palette, label: &str, active: bool) -> Response {
+    if active {
+        return soft_button(ui, palette, None, label, true);
+    }
+    let galley = crate::bidi::layout_line(ui.painter(), label, medium(13.0), palette.secondary);
+    let size = Vec2::new(galley.size().x + 24.0, 30.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(RADIUS), palette.veil(false));
+    }
+    let at = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(at, galley, palette.secondary);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), false, label)
+    });
+    focus_ring(ui, &response);
+    response
+}
+
 /// A [`soft_button`] whose icon turns into a cross on hover, allowing the
 /// entry to be dismissed. The returned flag reports clicks on that cross.
 pub fn soft_button_dismiss(
@@ -1101,7 +1133,7 @@ fn soft_button_inner(
         } else {
             palette.surface
         };
-        ui.painter().rect_filled(rect, rect.height() / 2.0, fill);
+        ui.painter().rect_filled(rect, f32::from(RADIUS), fill);
         let mut x = rect.left() + padding.x;
         if let Some(icon) = icon {
             let icon = if dismiss.is_some() && hovered {

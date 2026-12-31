@@ -374,7 +374,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(palette.panel)
+                .fill(palette.glass())
                 .inner_margin(Margin::symmetric(12, 12)),
         );
     let response = panel.show(ui, |ui| {
@@ -531,7 +531,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     let active = lyrics.active_line(now.position_ms);
     let position = lyrics_position(lyrics.synced, active, now.position_ms, now.duration_ms);
     let follow = app.lyrics_following && app.lyrics_line_shown != Some(position);
-    // The line being sung is bold and in the accent colour; every other
+    // The line being sung is bold and in the full text colour; every other
     // line is quiet, regular text, the same before and after it has been
     // sung. A line takes 220 ms to light up or fade, as in omarchy-lyrics.
     let quiet = palette.text.gamma_multiply(0.45);
@@ -564,7 +564,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     is_active,
                     crate::motion::seconds(ui.ctx(), LIGHT_UP_SECONDS),
                 );
-                let color = blend(quiet, palette.accent, lit);
+                let color = blend(quiet, palette.text, lit);
                 let font = if lit > 0.5 {
                     theme::bold(LINE_SIZE)
                 } else {
@@ -666,12 +666,63 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     app.lyrics_line_shown = Some(position);
 }
 
-pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
+/// The blurred cover behind the whole window, player bar included.
+pub fn fullscreen_backdrop(app: &mut App, ui: &mut egui::Ui) {
+    let rect = ui.max_rect();
+    let mut behind = ui.new_child(UiBuilder::new().max_rect(rect));
+    behind
+        .painter()
+        .rect_filled(rect, 0.0, theme::Palette::dark().window);
+    background(app, &mut behind, rect);
+}
+
+/// How long the controls stay over the full-screen lyrics once the pointer
+/// rests.
+const CONTROLS_LINGER: f64 = 2.5;
+
+fn controls_id() -> egui::Id {
+    egui::Id::unique("fullscreen-lyrics-controls")
+}
+
+/// How visible the player bar and buttons are over the full-screen lyrics:
+/// they come with the pointer, a Tab or an open menu, and fade away after.
+pub fn controls_opacity(ctx: &egui::Context) -> f32 {
+    let (time, moved) = ctx.input(|input| {
+        let moved = input.pointer.delta() != egui::Vec2::ZERO
+            || input.pointer.any_down()
+            || input.key_pressed(egui::Key::Tab);
+        (input.time, moved)
+    });
+    let last = ctx.data(|data| data.get_temp::<f64>(controls_id()));
+    let last = match last {
+        Some(last) if !moved && !egui::Popup::is_any_open(ctx) => last,
+        _ => {
+            ctx.data_mut(|data| data.insert_temp(controls_id(), time));
+            time
+        }
+    };
+    let left = CONTROLS_LINGER - (time - last);
+    if left > 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+    }
+    ctx.animate_bool_with_time(
+        controls_id().with("fade"),
+        left > 0.0,
+        crate::motion::seconds(ctx, 0.25),
+    )
+}
+
+/// The controls show again when the full-screen lyrics next open.
+pub fn forget_controls(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.remove::<f64>(controls_id()));
+}
+
+pub fn fullscreen(app: &mut App, ui: &mut egui::Ui, controls: f32) {
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(theme::Palette::dark().window))
+        .frame(Frame::new())
         .show(ui, |ui| {
             let rect = ui.max_rect();
-            background(app, ui, rect);
+            theme::apply_local(ui, &theme::Palette::dark());
             // The empty space is the backdrop's switch, as the player bar's
             // is its visualizer's. Everything drawn after this takes its own
             // clicks, and a drag is no click.
@@ -684,7 +735,7 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
             }
             let top = theme::titlebar_inset(ui.ctx()) + 24.0;
             if app.now_playing().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
-                with_cover(app, ui, rect, top);
+                with_cover(app, ui, rect, top, controls);
                 return;
             }
             let width = fullscreen_content_width(rect.width());
@@ -693,7 +744,7 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
                 pos2(rect.center().x + width / 2.0, rect.bottom()),
             );
             let mut content = ui.new_child(UiBuilder::new().max_rect(region));
-            fullscreen_header(app, &mut content);
+            fullscreen_header(app, &mut content, controls);
             content.add_space(20.0);
             track_heading(app, &mut content);
             content.add_space(16.0);
@@ -711,13 +762,13 @@ const COVER_BESIDE_MIN_WIDTH: f32 = 900.0;
 /// Full screen with the cover large: beside the lyrics when there are
 /// words to follow, and alone in the middle when there are none, a calm
 /// view of what is playing.
-fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
+fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32, controls: f32) {
     let outer = Rect::from_min_max(
         pos2(rect.left() + 48.0, rect.top() + top),
         pos2(rect.right() - 48.0, rect.bottom() - 40.0),
     );
     let mut header = ui.new_child(UiBuilder::new().max_rect(outer));
-    fullscreen_header(app, &mut header);
+    fullscreen_header(app, &mut header, controls);
     let below = Rect::from_min_max(
         pos2(outer.left(), header.min_rect().bottom() + 24.0),
         outer.max,
@@ -868,7 +919,7 @@ fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
     };
     let side = column.width();
     let cover = Rect::from_min_size(column.min, vec2(side, side));
-    let radius = 10.0;
+    let radius = 18.0;
     ui.painter().add(
         egui::epaint::Shadow {
             offset: [0, 18],
@@ -1126,6 +1177,36 @@ fn cover_opens_immersive(app: &mut App, ui: &egui::Ui, cover: Rect, art: bool) {
     let _ = (app, ui, cover, art);
 }
 
+/// The playing cover, blurred, as a texture and its size: what glows behind
+/// the window and the player bar. `None` without art, while it is being
+/// made, or when the interface takes no colour from art.
+pub(super) fn glow(app: &mut App, ctx: &egui::Context) -> Option<(egui::TextureId, egui::Vec2)> {
+    if !app.settings.accent_from_art {
+        return None;
+    }
+    let art = app
+        .now_playing()
+        .and_then(|now| preferred_backdrop_art(now.art_small, now.art_url))?;
+    app.lyrics_backdrop
+        .texture(ctx, app.backend.art(), Some(&art))
+        .map(|texture| (texture.id(), texture.resolution_vec2()))
+}
+
+/// Paints the glow over `rect`, cut to its shape and rounded by `corner`.
+pub(super) fn paint_glow(
+    ui: &egui::Ui,
+    (texture, size): (egui::TextureId, egui::Vec2),
+    rect: Rect,
+    corner: egui::CornerRadius,
+    tint: Color32,
+) {
+    egui::Image::new((texture, size))
+        .uv(cover_uv(rect.size(), size))
+        .corner_radius(corner)
+        .tint(tint)
+        .paint_at(ui, rect);
+}
+
 fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     theme::apply_local(ui, &theme::Palette::dark());
     #[cfg(feature = "milkdrop")]
@@ -1158,10 +1239,10 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
 /// How much of its light the backdrop keeps at the top of the view and at
 /// the bottom. It darkens downwards, so the words and the player bar read
 /// over any cover.
-const BACKDROP_LIGHT: [f32; 2] = [135.0 / 255.0, 135.0 / 255.0 * 160.0 / 255.0];
+const BACKDROP_LIGHT: [f32; 2] = [155.0 / 255.0, 155.0 / 255.0 * 160.0 / 255.0];
 
 /// The tint of the blurred art before anything darkens it.
-const BACKDROP_ART: u8 = 180;
+const BACKDROP_ART: u8 = 190;
 
 /// What the backdrop paints, each as its shade at the top and at the bottom
 /// of the view: the tint of the blurred art, and black over the whole view.
@@ -1215,16 +1296,13 @@ fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
     Rect::from_center_size(pos2(0.5, 0.5), size)
 }
 
-fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
+/// The way out and the Follow button. The first fades with the controls.
+fn fullscreen_header(app: &mut App, ui: &mut egui::Ui, controls: f32) {
     let palette = theme::Palette::dark();
     ui.horizontal(|ui| {
-        theme::text(
-            ui,
-            gettext(app.locale, "Lyrics"),
-            theme::bold(18.0),
-            palette.text,
-        );
+        ui.set_min_height(32.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.set_opacity(controls);
             if theme::icon_button(
                 ui,
                 Icon::Shrink,
@@ -1237,6 +1315,7 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
             {
                 app.actions.push(Action::SetLyricsFullscreen(false));
             }
+            ui.set_opacity(1.0);
             let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
             if loaded
                 && !app.lyrics_following
@@ -1363,7 +1442,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     let follow = following && app.lyrics_line_shown != Some(position);
     let animation = crate::motion::scroll(ui.ctx(), 0.45);
     let size = (ui.available_width() * 0.046).clamp(28.0, 42.0);
-    // The line being sung takes the theme's accent, though the view is
+    // The line being sung takes the full light text, as the view is
     // always dark, and grows; each line wraps
     // for its full size all along, so growing can't rewrap its words.
     // A line takes 300 ms to light up or fade.
@@ -1373,12 +1452,13 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
         .gamma_multiply(if app.milkdrop_behind_lyrics() {
             0.62
         } else {
-            0.42
+            0.55
         });
     ui.spacing_mut().scroll.fade.strength = 0.0;
     let mut sung_in_view = false;
     egui::ScrollArea::vertical()
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // Before the first line there is nothing to highlight, so the
@@ -1410,8 +1490,11 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     is_active,
                     crate::motion::seconds(ui.ctx(), 0.3),
                 );
+                // The further off a line is, the fainter.
+                let away = index.abs_diff(active.unwrap_or(0)).min(5) as f32;
+                let quiet = quiet.gamma_multiply(1.0 - 0.08 * away);
                 let color = if lyrics.synced {
-                    blend(quiet, app.palette.accent, lit)
+                    blend(quiet, theme::Palette::dark().text, lit)
                 } else {
                     palette.text
                 };
@@ -1683,32 +1766,32 @@ mod tests {
         output.textures_delta.clear();
     }
 
-    /// The backdrop is one layer as dark as the three it was: the art at 180
-    /// of 255, under black at 120, under a gradient to black that reached 95
+    /// The backdrop is one layer as dark as three would be: the art at 190
+    /// of 255, under black at 100, under a gradient to black that reaches 95
     /// at the bottom. Without art the same black lies over the bare window.
     #[test]
-    fn the_backdrop_is_one_layer_as_dark_as_the_three_it_was() {
-        let veiled = 1.0 - 120.0 / 255.0;
+    fn the_backdrop_is_one_layer_as_dark_as_three() {
+        let veiled = 1.0 - 100.0 / 255.0;
         let shaded = veiled * (1.0 - 95.0 / 255.0);
         let (tint, veil) = super::backdrop_layers(Some(true));
-        let art = |light: f32| (180.0 * light).round() as u8;
+        let art = |light: f32| (190.0 * light).round() as u8;
         assert_eq!(tint, Some([art(veiled), art(shaded)]));
-        assert_eq!(tint, Some([95, 60]));
+        assert_eq!(tint, Some([115, 72]));
         assert_eq!(veil, None, "art that fills its picture needs no black");
-        assert_eq!(super::backdrop_layers(None), (None, Some([120, 170])));
+        assert_eq!(super::backdrop_layers(None), (None, Some([100, 158])));
     }
 
     /// A cover with see-through parts shows the window through them, and
-    /// only black over the whole view darkens that. So it is the art at 180
+    /// only black over the whole view darkens that. So it is the art at 190
     /// under the two blacks as one, which leaves the art as dark as before.
     #[test]
     fn a_see_through_cover_keeps_the_black_over_it() {
         let (tint, veil) = super::backdrop_layers(Some(false));
-        assert_eq!(tint, Some([180, 180]));
-        assert_eq!(veil, Some([120, 170]));
-        let under = |veil: u8| (180.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
+        assert_eq!(tint, Some([190, 190]));
+        assert_eq!(veil, Some([100, 158]));
+        let under = |veil: u8| (190.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
         let (whole, _) = super::backdrop_layers(Some(true));
-        assert_eq!(whole, Some([under(120), under(170)]));
+        assert_eq!(whole, Some([under(100), under(158)]));
     }
 
     /// A line asks for frames only while one of its words is filling: before

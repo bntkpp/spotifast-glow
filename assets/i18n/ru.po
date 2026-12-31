@@ -4465,3 +4465,7 @@ msgstr ""
 
 #~ msgid "min"
 #~ msgstr "мин"
+
+#: src/ui/home.rs
+msgid "Music"
+msgstr "Музыка"

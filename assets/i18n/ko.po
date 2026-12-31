@@ -4364,3 +4364,7 @@ msgstr ""
 
 #~ msgid "min"
 #~ msgstr "분"
+
+#: src/ui/home.rs
+msgid "Music"
+msgstr "음악"

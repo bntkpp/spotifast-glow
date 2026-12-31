@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use egui::{CornerRadius, Rect, Sense, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::{Album, Episode, PlayableItem, Playlist, Show, pick_image};
 use crate::app::App;
-use crate::i18n::gettext;
+use crate::i18n::{gettext, pgettext};
 use crate::model::{Action, Loadable, Page, RowContext, TopPeriod};
 use crate::theme::{self, Icon};
 
@@ -42,7 +42,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     let greeting = crate::util::greeting(app.locale);
     theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
+    ui.add_space(8.0);
+    let filter = filter_tabs(app, ui);
     ui.add_space(12.0);
+    if filter == Filter::Podcasts {
+        only_podcasts(app, ui);
+        return;
+    }
     quick_access(app, ui);
     ui.add_space(16.0);
 
@@ -52,11 +58,55 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     new_releases(app, ui);
     recently_played(app, ui);
-    podcasts(app, ui);
+    if filter == Filter::All {
+        podcasts(app, ui);
+    }
     top_artists(app, ui);
     top_tracks(app, ui);
     if app.settings.home.recommendations.visible {
         recommendations(app, ui);
+    }
+}
+
+/// What the page shows. Not remembered between sessions.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Filter {
+    #[default]
+    All,
+    Music,
+    Podcasts,
+}
+
+fn filter_tabs(app: &App, ui: &mut egui::Ui) -> Filter {
+    let id = egui::Id::unique("home-filter");
+    let mut filter = ui
+        .data(|data| data.get_temp::<Filter>(id))
+        .unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (value, label) in [
+            (Filter::All, pgettext(app.locale, "filter", "All")),
+            (Filter::Music, gettext(app.locale, "Music")),
+            (Filter::Podcasts, gettext(app.locale, "Podcasts")),
+        ] {
+            if theme::tab_button(ui, &app.palette, &label, filter == value).clicked() {
+                filter = value;
+            }
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(id, filter));
+    filter
+}
+
+/// The podcast shelf alone, or the way to the podcasts when it is empty.
+fn only_podcasts(app: &mut App, ui: &mut egui::Ui) {
+    let before = ui.cursor().top();
+    podcasts(app, ui);
+    if ui.cursor().top() - before < 1.0 {
+        let label = gettext(app.locale, "Your podcasts").into_owned();
+        if theme::soft_button(ui, &app.palette, Some(Icon::Mic), &label, false).clicked() {
+            app.actions.push(Action::Open(Page::Podcasts));
+        }
     }
 }
 
@@ -72,10 +122,17 @@ struct Tile {
     song: Option<crate::api::models::Track>,
 }
 
-/// The height of a quick-access tile, and so the side of its cover.
-const TILE_HEIGHT: f32 = 60.0;
-/// How many quick-access tiles Home shows, as Spotify does.
-const TILES: usize = 8;
+/// The height of a quick-access tile, and the margin around its cover.
+const TILE_HEIGHT: f32 = 66.0;
+const TILE_PAD: f32 = 6.0;
+const TILE_GAP: f32 = 8.0;
+/// The hero picture: as tall as the three rows of tiles beside it.
+const HERO_HEIGHT: f32 = 3.0 * TILE_HEIGHT + 2.0 * TILE_GAP;
+const HERO_MAX_WIDTH: f32 = 460.0;
+/// The narrowest page that has room for the tiles beside the hero.
+const HERO_BESIDE: f32 = 720.0;
+/// How many recent things Home offers: the hero and six tiles.
+const TILES: usize = 7;
 
 /// What was played most recently, as Spotify's Home shows it: the playlists,
 /// albums, artists and podcasts songs were played from, Liked Songs, and
@@ -84,6 +141,8 @@ const TILES: usize = 8;
 /// playlists in the Library fill the rest.
 fn quick_access_tiles(app: &App) -> Vec<Tile> {
     let tile_art = app.art_px(TILE_HEIGHT);
+    // The first one is the hero, whose cover is drawn larger.
+    let hero_art = app.art_px(HERO_MAX_WIDTH);
     let collection = app
         .user
         .as_ref()
@@ -97,8 +156,8 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
         owned_playlist: None,
         song: None,
     };
-    let playlist_tile = |playlist: &Playlist| Tile {
-        image: pick_image(&playlist.images, tile_art).map(str::to_string),
+    let playlist_tile = |playlist: &Playlist, art: u32| Tile {
+        image: pick_image(&playlist.images, art).map(str::to_string),
         name: playlist.name.clone(),
         page: Page::Playlist(playlist.id.clone()),
         uri: Some(playlist.uri.clone()),
@@ -115,18 +174,19 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
         if tiles.len() == TILES {
             break;
         }
+        let art = if tiles.is_empty() { hero_art } else { tile_art };
         let track = &play.track;
         let context = play.context.as_ref().map(|context| context.uri.as_str());
         let tile = match context.map(|uri| (uri, uri.rsplit(':').next().unwrap_or(""))) {
             Some((uri, _)) if uri.ends_with(":collection") => Some(liked_tile()),
-            Some((uri, id)) if uri.starts_with("spotify:playlist:") => {
-                app.known_playlist(id).map(playlist_tile)
-            }
+            Some((uri, id)) if uri.starts_with("spotify:playlist:") => app
+                .known_playlist(id)
+                .map(|playlist| playlist_tile(playlist, art)),
             Some((uri, id)) if uri.starts_with("spotify:album:") => app
                 .known_album(id)
                 .or(track.album.as_ref().filter(|album| album.id == id))
                 .map(|album| Tile {
-                    image: pick_image(&album.images, tile_art).map(str::to_string),
+                    image: pick_image(&album.images, art).map(str::to_string),
                     name: album.name.clone(),
                     page: Page::Album(album.id.clone()),
                     uri: Some(uri.to_string()),
@@ -136,7 +196,7 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
                 }),
             Some((uri, id)) if uri.starts_with("spotify:artist:") => {
                 app.known_artist(id).map(|artist| Tile {
-                    image: pick_image(&artist.images, tile_art).map(str::to_string),
+                    image: pick_image(&artist.images, art).map(str::to_string),
                     name: artist.name.clone(),
                     page: Page::Artist(artist.id.clone()),
                     uri: Some(uri.to_string()),
@@ -147,7 +207,7 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
             }
             Some((uri, id)) if uri.starts_with("spotify:show:") => {
                 app.known_show(id).map(|show| Tile {
-                    image: pick_image(&show.images, tile_art).map(str::to_string),
+                    image: pick_image(&show.images, art).map(str::to_string),
                     name: show.name.clone(),
                     page: Page::Show(show.id.clone()),
                     uri: Some(uri.to_string()),
@@ -162,7 +222,7 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
                 .as_ref()
                 .filter(|album| !album.id.is_empty())
                 .map(|album| Tile {
-                    image: track.image(tile_art).map(str::to_string),
+                    image: track.image(art).map(str::to_string),
                     name: track.name.clone(),
                     page: Page::Album(album.id.clone()),
                     uri: Some(track.uri.clone()),
@@ -178,7 +238,9 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
         }
     }
     let library = app.library.playlists.get().into_iter().flatten();
-    for tile in std::iter::once(liked_tile()).chain(library.map(playlist_tile)) {
+    for tile in std::iter::once(liked_tile())
+        .chain(library.map(|playlist| playlist_tile(playlist, tile_art)))
+    {
         if tiles.len() == TILES {
             break;
         }
@@ -189,19 +251,232 @@ fn quick_access_tiles(app: &App) -> Vec<Tile> {
     tiles
 }
 
-fn quick_access(app: &mut App, ui: &mut egui::Ui) {
+/// Plays what a tile stands for, or pauses it when it is already playing.
+fn play_tile(app: &mut App, uri: &str, song: bool, context_here: bool) {
+    app.actions.push(if context_here {
+        Action::TogglePlay
+    } else if song {
+        Action::PlayUris {
+            uris: vec![uri.to_string()],
+            index: 0,
+        }
+    } else {
+        Action::PlayContext {
+            uri: uri.to_string(),
+            offset_uri: None,
+            offset_index: None,
+        }
+    });
+}
+
+/// The right-click menu of a tile or the hero.
+fn tile_menu(app: &mut App, ui: &egui::Ui, response: &egui::Response, tile: &Tile) {
+    let Some(uri) = tile.uri.as_deref().filter(|_| !tile.liked) else {
+        return;
+    };
+    fastframe_ui::Menu::new()
+        .id(ui.make_persistent_id(("quick-access-menu", uri)))
+        .show_context(response, |ui| match &tile.song {
+            Some(track) => {
+                widgets::item_menu(ui, app, &PlayableItem::Track(track.clone()), None, None)
+            }
+            None => {
+                widgets::context_menu_items(ui, app, uri, &tile.name, tile.owned_playlist.as_ref())
+            }
+        });
+}
+
+/// A shade that is clear at its top and black at its foot, for words over a
+/// picture without squaring off its corners.
+fn shade_texture(ui: &egui::Ui) -> egui::TextureHandle {
+    let id = egui::Id::unique("home-hero-shade");
+    if let Some(texture) = ui.data(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    const STEPS: usize = 256;
+    let pixels = (0..STEPS)
+        .map(|y| {
+            let down = (y as f32 / (STEPS - 1) as f32 - 0.35).max(0.0) / 0.65;
+            Color32::from_black_alpha((down * 215.0).round() as u8)
+        })
+        .collect();
+    let texture = ui.ctx().load_texture(
+        "home-hero-shade",
+        egui::ColorImage::new([1, STEPS], pixels),
+        egui::TextureOptions::LINEAR,
+    );
+    ui.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
+}
+
+/// The large picture at the top of Home: the last thing played, its name over
+/// the foot of its own cover. It opens, plays and offers the same menu as the
+/// tiles beside it.
+fn hero(app: &mut App, ui: &mut egui::Ui, tile: &Tile, width: f32) {
     let palette = app.palette;
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(width, HERO_HEIGHT), Sense::click_and_drag());
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &tile.name));
+    if let Some(uri) = tile
+        .uri
+        .as_deref()
+        .filter(|uri| crate::util::uri_kind(uri) == Some("album"))
+    {
+        widgets::set_album_drag(ui.ctx(), &response, uri, &tile.name, tile.image.as_deref());
+    }
+    if ui.is_rect_visible(rect) {
+        const RADIUS: f32 = 12.0;
+        if tile.liked {
+            super::sidebar::liked_cover(ui, rect, RADIUS);
+        } else {
+            widgets::paint_cover(
+                ui,
+                &palette,
+                tile.image.as_deref(),
+                rect,
+                RADIUS,
+                Icon::Music,
+                Some(app.backend.art()),
+            );
+        }
+        egui::Image::new(&shade_texture(ui))
+            .corner_radius(CornerRadius::same(RADIUS as u8))
+            .paint_at(ui, rect);
+
+        // The words sit on the shade, so they are light in every theme.
+        let text = rect.shrink(16.0);
+        let recent = app
+            .home
+            .recently_played
+            .get()
+            .is_some_and(|plays| !plays.is_empty());
+        // Until the history arrives the hero is Liked Songs, not a recent play.
+        if recent {
+            let label = ui.painter().layout_no_wrap(
+                gettext(app.locale, "Recently played").into_owned(),
+                theme::semibold(12.0),
+                Color32::WHITE,
+            );
+            let pill = Rect::from_min_size(
+                rect.min + Vec2::splat(12.0),
+                label.size() + vec2(20.0, 12.0),
+            );
+            ui.painter()
+                .rect_filled(pill, CornerRadius::same(8), Color32::from_black_alpha(150));
+            ui.painter()
+                .galley(pill.min + vec2(10.0, 6.0), label, Color32::WHITE);
+        }
+        const DISC: f32 = 46.0;
+        let words = Rect::from_min_max(text.min, pos2(text.right() - DISC - 12.0, text.bottom()));
+        let painter = ui
+            .painter()
+            .with_clip_rect(words.expand2(vec2(0.0, 8.0)).intersect(ui.clip_rect()));
+        let artists = tile.song.as_ref().map(|song| song.artist_names());
+        let name_y = words.bottom() - if artists.is_some() { 32.0 } else { 14.0 };
+        // A long name steps down in size before it is cut.
+        let size = [26.0, 21.0, 17.0]
+            .into_iter()
+            .find(|&size| {
+                let name =
+                    painter.layout_no_wrap(tile.name.clone(), theme::bold(size), Color32::WHITE);
+                name.size().x <= words.width()
+            })
+            .unwrap_or(17.0);
+        crate::bidi::paint_line(
+            &painter,
+            words.left(),
+            words.right(),
+            name_y,
+            &tile.name,
+            theme::bold(size),
+            Color32::WHITE,
+        );
+        if let Some(artists) = &artists {
+            crate::bidi::paint_line(
+                &painter,
+                words.left(),
+                words.right(),
+                words.bottom() - 8.0,
+                artists,
+                theme::regular(13.0),
+                Color32::from_white_alpha(210),
+            );
+        }
+        if let Some(uri) = tile.uri.as_deref() {
+            let context_here = app.playing_context_uri().as_deref() == Some(uri);
+            let playing_here = context_here && app.believed_playing();
+            let disc =
+                Rect::from_min_size(text.right_bottom() - Vec2::splat(DISC), Vec2::splat(DISC));
+            let id = ui.make_persistent_id("home-hero-play");
+            if theme::circle_button_in_cell(
+                ui,
+                id,
+                disc,
+                if playing_here {
+                    Icon::PauseFilled
+                } else {
+                    Icon::PlayFilled
+                },
+                DISC,
+                palette.accent,
+                palette.accent_hover,
+                palette.on_accent,
+                &gettext(app.locale, if playing_here { "Pause" } else { "Play" }),
+            )
+            .clicked()
+            {
+                play_tile(app, uri, tile.song.is_some(), context_here);
+            }
+        }
+    }
+    if response.clicked() {
+        app.actions.push(Action::Open(tile.page.clone()));
+    }
+    tile_menu(app, ui, &response, tile);
+}
+
+/// The hero with the tiles in two columns beside it, or under it when the
+/// page is narrow.
+fn quick_access(app: &mut App, ui: &mut egui::Ui) {
     let tiles = quick_access_tiles(app);
+    let Some((first, tiles)) = tiles.split_first() else {
+        return;
+    };
     let available = ui.available_width();
-    let columns = ((available / 300.0).floor() as usize).clamp(2, 4);
-    let gap = 10.0;
+    if available < HERO_BESIDE {
+        hero(app, ui, first, available);
+        ui.add_space(4.0);
+        tile_grid(app, ui, tiles, available);
+        return;
+    }
+    let width = (available * 0.4).min(HERO_MAX_WIDTH).round();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = TILE_GAP;
+        hero(app, ui, first, width);
+        let rest = available - width - TILE_GAP;
+        ui.vertical(|ui| {
+            ui.set_width(rest);
+            tile_grid(app, ui, tiles, rest);
+        });
+    });
+}
+
+fn tile_grid(app: &mut App, ui: &mut egui::Ui, tiles: &[Tile], available: f32) {
+    let palette = app.palette;
+    let columns = 2;
+    let gap = TILE_GAP;
+    ui.spacing_mut().item_spacing.y = TILE_GAP;
     let tile_width = (available - gap * (columns as f32 - 1.0)) / columns as f32;
     let rows = tiles.len().div_ceil(columns);
     for row in 0..rows {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for column in 0..columns {
-                let Some(Tile {
+                let Some(tile) = tiles.get(row * columns + column) else {
+                    break;
+                };
+                let Tile {
                     image,
                     name,
                     page,
@@ -209,10 +484,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     liked,
                     owned_playlist,
                     song,
-                }) = tiles.get(row * columns + column)
-                else {
-                    break;
-                };
+                } = tile;
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(tile_width, TILE_HEIGHT), Sense::click_and_drag());
                 if let Some(uri) = uri
@@ -223,13 +495,12 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if ui.is_rect_visible(rect) {
                     let hovered = ui.rect_contains_pointer(rect);
-                    let fill = if hovered {
-                        palette.surface_hover
-                    } else {
-                        palette.surface
-                    };
-                    ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
-                    let cover = Rect::from_min_size(rect.min, Vec2::splat(TILE_HEIGHT));
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(10), palette.veil(hovered));
+                    let cover = Rect::from_min_size(
+                        rect.min + Vec2::splat(TILE_PAD),
+                        Vec2::splat(TILE_HEIGHT - 2.0 * TILE_PAD),
+                    );
                     if *liked {
                         super::sidebar::liked_cover(ui, cover, 6.0);
                     } else {
@@ -284,46 +555,14 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                         )
                         .clicked()
                         {
-                            if context_here {
-                                app.actions.push(Action::TogglePlay);
-                            } else if song.is_some() {
-                                app.actions.push(Action::PlayUris {
-                                    uris: vec![uri.clone()],
-                                    index: 0,
-                                });
-                            } else {
-                                app.actions.push(Action::PlayContext {
-                                    uri: uri.clone(),
-                                    offset_uri: None,
-                                    offset_index: None,
-                                });
-                            }
+                            play_tile(app, uri, song.is_some(), context_here);
                         }
                     }
                 }
                 if response.clicked() {
                     app.actions.push(Action::Open(page.clone()));
                 }
-                if !liked && let Some(uri) = uri {
-                    fastframe_ui::Menu::new()
-                        .id(ui.make_persistent_id(("quick-access-menu", uri)))
-                        .show_context(&response, |ui| match song {
-                            Some(track) => widgets::item_menu(
-                                ui,
-                                app,
-                                &PlayableItem::Track(track.clone()),
-                                None,
-                                None,
-                            ),
-                            None => widgets::context_menu_items(
-                                ui,
-                                app,
-                                uri,
-                                name,
-                                owned_playlist.as_ref(),
-                            ),
-                        });
-                }
+                tile_menu(app, ui, &response, tile);
             }
         });
     }

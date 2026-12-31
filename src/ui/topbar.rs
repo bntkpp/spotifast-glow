@@ -12,7 +12,7 @@ use crate::theme::{self, Icon, Palette};
 
 /// The gap the bar keeps between everything it lays out.
 const ITEM_SPACING: f32 = 8.0;
-/// The account avatar, and the icon in each of the three buttons beside it.
+/// The account avatar on the rail, and the offline sign's icon.
 const AVATAR_SIZE: f32 = 36.0;
 const ICON_BUTTON_ICON: f32 = 19.0;
 /// `theme::icon_button` pads its icon by 12 px.
@@ -34,13 +34,10 @@ const SEARCH_FLOOR: f32 = 130.0;
 // After the badges collapse, a right panel can leave less than 130 points.
 // Keep the original 80-point minimum inside the page's own toolbar.
 const SEARCH_MIN: f32 = 80.0;
-/// Everything at the right end whose width never changes: the page padding,
-/// the avatar, the gap the account menu leaves, the three icon buttons, and
-/// the spacing between them. The cursor stops at the left edge of the last
-/// button, so this counts three gaps, not four. The spinner and the badges
-/// are measured on top of it because they come and go.
-const RIGHT_CONTROLS_WIDTH: f32 =
-    super::widgets::PAGE_PADDING + AVATAR_SIZE + 4.0 + 3.0 * ICON_BUTTON_SIZE + 3.0 * ITEM_SPACING;
+/// Everything at the right end whose width never changes: the page padding
+/// and the gap after the field. The spinner and the badges are measured on
+/// top of it because they come and go.
+const RIGHT_CONTROLS_WIDTH: f32 = super::widgets::PAGE_PADDING + ITEM_SPACING;
 
 /// What precedes the field until the bar has drawn once: the page padding,
 /// the back and forward buttons and the gaps after them.
@@ -66,17 +63,16 @@ pub fn least_width(ctx: &egui::Context) -> f32 {
 /// The account menu's width inside its hairline edge.
 const ACCOUNT_MENU_WIDTH: f32 = 200.0;
 
-/// Where the account menu's left edge goes so that it ends at the avatar's
-/// right edge: `avatar` with its left moved there, on a whole pixel.
-/// Lined up by its end, the menu was placed from the width it measured on
-/// the last frame, and at a zoom such as 90% that width depends on where
-/// the menu sits on the pixel grid, so each repaint moved it a pixel and
-/// back. From its start, its place no longer depends on its width.
+/// Where the account menu opens from: `avatar` with its corner on a whole
+/// pixel. Lined up by its start, the menu's place does not depend on its
+/// width, which at a zoom such as 90% depends on where it sits on the pixel
+/// grid, so a repaint never moves it.
 fn account_menu_anchor(avatar: egui::Rect, pixels_per_point: f32) -> egui::Rect {
-    // The hairline edge takes a point on each side.
-    let left = avatar.right() - ACCOUNT_MENU_WIDTH - 2.0;
-    let left = (left * pixels_per_point).round() / pixels_per_point;
-    egui::Rect::from_min_max(egui::pos2(left, avatar.top()), avatar.max)
+    let round = |value: f32| (value * pixels_per_point).round() / pixels_per_point;
+    egui::Rect::from_min_max(
+        egui::pos2(round(avatar.left()), round(avatar.top())),
+        avatar.max,
+    )
 }
 
 fn least_width_after(lead: f32) -> f32 {
@@ -117,14 +113,9 @@ fn topbar_fit(room: f32, controls: f32, labelled: f32, icons: f32) -> TopbarFit 
 
 /// The controls at the right end that make way, one at a time in this order,
 /// when a window held narrow by its monitor leaves less than `least_width`.
-/// Most are within reach elsewhere: Settings in the account menu, MilkDrop on
-/// its shortcut, the device in the player bar. Listening activity is not, so
-/// it is the last of the buttons to go. The offline sign goes after
+/// The device is also in the player bar. The offline sign goes after
 /// everything: without it the pages still say so.
-const YIELDING: [Yielding; 7] = [
-    Yielding::Settings,
-    Yielding::Visualizer,
-    Yielding::Friends,
+const YIELDING: [Yielding; 4] = [
     Yielding::Spinner,
     Yielding::Device,
     Yielding::Update,
@@ -133,9 +124,6 @@ const YIELDING: [Yielding; 7] = [
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Yielding {
-    Settings,
-    Visualizer,
-    Friends,
     Spinner,
     Device,
     Update,
@@ -236,12 +224,10 @@ fn nav_button(
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
     if ui.is_rect_visible(rect) {
-        let fill = if palette.dark {
-            egui::Color32::from_black_alpha(90)
-        } else {
-            egui::Color32::from_black_alpha(20)
-        };
-        ui.painter().circle_filled(rect.center(), 16.0, fill);
+        if enabled && response.hovered() {
+            ui.painter()
+                .circle_filled(rect.center(), 16.0, palette.veil(false));
+        }
         let color = if !enabled {
             palette.dim
         } else if response.hovered() || response.has_focus() {
@@ -301,28 +287,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         |ui| {
             ui.add_space(super::widgets::PAGE_PADDING);
             ui.spacing_mut().item_spacing.x = ITEM_SPACING;
-            if !app.settings.sidebar_visible {
-                if nav_button(
-                    ui,
-                    &palette,
-                    Icon::PanelLeft,
-                    true,
-                    super::keys::platform_shortcut(
-                        &gettext(locale, "Show sidebar (Ctrl+B)"),
-                        &gettext(locale, "Show sidebar (Cmd+B)"),
-                    ),
-                )
-                .clicked()
-                {
-                    app.actions.push(Action::ToggleSidebar);
-                }
-                ui.add_space(2.0);
-            }
-            if !app.settings.sidebar_visible
-                && nav_button(ui, &palette, Icon::House, true, &gettext(locale, "Home")).clicked()
-            {
-                app.actions.push(Action::Open(Page::Home));
-            }
             if nav_button(
                 ui,
                 &palette,
@@ -334,14 +298,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             {
                 app.actions.push(Action::Back);
             }
-            if nav_button(
-                ui,
-                &palette,
-                Icon::ChevronRight,
-                app.can_go_forward(),
-                &gettext(locale, "Forward"),
-            )
-            .clicked()
+            // In the narrowest page Forward makes way, so the field keeps the
+            // room to be read; its shortcut stays.
+            let tight = width < LEAD_GUESS + SEARCH_MIN + RIGHT_CONTROLS_WIDTH + ITEM_SPACING;
+            if !tight
+                && nav_button(
+                    ui,
+                    &palette,
+                    Icon::ChevronRight,
+                    app.can_go_forward(),
+                    &gettext(locale, "Forward"),
+                )
+                .clicked()
             {
                 app.actions.push(Action::Forward);
             }
@@ -396,11 +364,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ICON_BUTTON_SIZE + 4.0
             };
             let controls = RIGHT_CONTROLS_WIDTH
-                - if !app.visualizers_available() {
-                    ICON_BUTTON_SIZE + ITEM_SPACING
-                } else {
-                    0.0
-                }
                 + offline_width
                 + if busy {
                     SPINNER_SIZE + ITEM_SPACING
@@ -412,14 +375,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // What sits before the field: the page padding, the navigation
             // buttons, and any window buttons. The panels beside the page
             // keep room for it (`least_width`).
-            let lead = width - ui.available_width() + window_controls.topbar_width;
+            let hidden = if tight { 32.0 + ITEM_SPACING } else { 0.0 };
+            let lead = width - ui.available_width() + window_controls.topbar_width + hidden;
             ui.ctx().data_mut(|data| data.insert_temp(lead_id(), lead));
-            let button = ICON_BUTTON_SIZE + ITEM_SPACING;
             let widths = YIELDING.map(|control| match control {
-                Yielding::Settings | Yielding::Friends => button,
-                Yielding::Visualizer if app.visualizers_available() => button,
                 Yielding::Spinner if busy => SPINNER_SIZE + ITEM_SPACING,
-                Yielding::Visualizer | Yielding::Spinner => 0.0,
+                Yielding::Spinner => 0.0,
                 Yielding::Device => device_width(false),
                 Yielding::Update => update_width(false),
                 Yielding::Offline => offline_width,
@@ -442,6 +403,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             };
             let search_width = fit.search;
+            // The field sits in the middle of the page, as far as what is at
+            // the right end leaves it.
+            let taken = if dropped > 0 {
+                search_room
+            } else {
+                controls + device_width(fit.labels) + update_width(fit.labels) + search_width
+            };
+            let left = ui.max_rect().center().x - search_width / 2.0 - ui.cursor().left();
+            ui.add_space(left.min(search_room - taken).max(0.0));
             let id = egui::Id::unique("global-search");
             let before = app.search.query.clone();
             if app.search.focus_requested {
@@ -503,123 +473,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(window_controls.topbar_width);
                 ui.add_space(super::widgets::PAGE_PADDING);
-                // Account.
-                let (name, avatar) = app
-                    .user
-                    .as_ref()
-                    .map(|user| {
-                        (
-                            user.name().to_string(),
-                            pick_image(&user.images, app.art_px(28.0)).map(str::to_string),
-                        )
-                    })
-                    .unwrap_or_default();
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::splat(AVATAR_SIZE), Sense::click());
-                let account_label = if name.is_empty() {
-                    gettext(locale, "Account")
-                } else {
-                    name.as_str().into()
-                };
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &account_label)
-                });
-                if ui.is_rect_visible(rect) {
-                    let fill = if response.hovered() || response.has_focus() {
-                        palette.surface_hover
-                    } else {
-                        palette.surface
-                    };
-                    ui.painter().circle_filled(rect.center(), 18.0, fill);
-                    let inner = egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0));
-                    match avatar.as_deref() {
-                        Some(url) => super::widgets::paint_cover(
-                            ui,
-                            &palette,
-                            Some(url),
-                            inner,
-                            14.0,
-                            Icon::User,
-                            Some(app.backend.art()),
-                        ),
-                        None => {
-                            let initial = name
-                                .chars()
-                                .next()
-                                .unwrap_or('?')
-                                .to_uppercase()
-                                .to_string();
-                            ui.painter()
-                                .circle_filled(inner.center(), 14.0, palette.accent);
-                            ui.painter().text(
-                                inner.center(),
-                                egui::Align2::CENTER_CENTER,
-                                initial,
-                                theme::bold(13.0),
-                                palette.on_accent,
-                            );
-                        }
-                    }
-                }
-                theme::focus_ring(ui, &response);
-                let response = response.on_hover_text(&name);
-                let anchor = account_menu_anchor(response.rect, ui.ctx().pixels_per_point());
-                fastframe_ui::Menu::new()
-                    .min_width(ACCOUNT_MENU_WIDTH)
-                    .max_width(ACCOUNT_MENU_WIDTH)
-                    .placement(fastframe_ui::PopoverPlacement::BottomStart)
-                    .show_beside(&response, anchor, |menu| {
-                        let ui = menu.ui();
-                        ui.add_space(4.0);
-                        // The plan sits right under the name, as one block:
-                        // a row of its own each would put a control's height
-                        // between them (#1038).
-                        ui.horizontal(|ui| {
-                            ui.add_space(10.0);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                theme::text(ui, &name, theme::semibold(14.0), palette.text);
-                                if let Some(product) =
-                                    app.user.as_ref().and_then(|user| user.product.clone())
-                                {
-                                    theme::text(
-                                        ui,
-                                        capitalize(&product),
-                                        theme::regular(12.0),
-                                        palette.secondary,
-                                    );
-                                }
-                            });
-                        });
-                        let ui = menu;
-                        super::widgets::menu_separator(ui, &palette);
-                        if super::widgets::menu_item(
-                            ui,
-                            &palette,
-                            Some(Icon::Settings),
-                            &gettext(locale, "Settings"),
-                        ) {
-                            app.actions.push(Action::Open(Page::Settings));
-                        }
-                        if super::widgets::menu_item(
-                            ui,
-                            &palette,
-                            Some(Icon::Info),
-                            &gettext(locale, "Keyboard shortcuts"),
-                        ) {
-                            app.actions
-                                .push(Action::ShowDialog(crate::model::Dialog::Shortcuts));
-                        }
-                        super::widgets::menu_separator(ui, &palette);
-                        if super::widgets::menu_item(
-                            ui,
-                            &palette,
-                            Some(Icon::LogOut),
-                            &gettext(locale, "Sign out"),
-                        ) {
-                            app.actions.push(Action::SignOut);
-                        }
-                    });
                 if !app.network_reachable && shows(Yielding::Offline) {
                     ui.add_space(4.0);
                     let (rect, response) =
@@ -649,58 +502,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         locale,
                         "Spotifast is offline. Reconnecting automatically when connection returns.",
                     ));
-                }
-                ui.add_space(4.0);
-                if shows(Yielding::Settings)
-                    && theme::icon_button(
-                        ui,
-                        Icon::Settings,
-                        ICON_BUTTON_ICON,
-                        palette.secondary,
-                        palette.text,
-                        &gettext(locale, "Settings"),
-                    )
-                    .clicked()
-                {
-                    app.actions.push(Action::Open(Page::Settings));
-                }
-                if app.visualizers_available()
-                    && shows(Yielding::Visualizer)
-                    && theme::icon_button(
-                        ui,
-                        Icon::AudioLines,
-                        ICON_BUTTON_ICON,
-                        if app.settings.milkdrop_open {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
-                        palette.text,
-                        super::keys::platform_shortcut(
-                            &gettext(locale, "MilkDrop visualiser (Ctrl+Shift+K)"),
-                            &gettext(locale, "MilkDrop visualiser (Cmd+Shift+K)"),
-                        ),
-                    )
-                    .clicked()
-                {
-                    app.actions.push(Action::ToggleWinampMilkdrop);
-                }
-                if shows(Yielding::Friends)
-                    && theme::icon_button(
-                        ui,
-                        Icon::Users,
-                        ICON_BUTTON_ICON,
-                        if app.show_friends_panel {
-                            palette.accent
-                        } else {
-                            palette.secondary
-                        },
-                        palette.text,
-                        &gettext(locale, "Listening activity"),
-                    )
-                    .clicked()
-                {
-                    app.actions.push(Action::ToggleFriendsPanel);
                 }
                 // A quiet spinner once the app has been at something in the
                 // background for a while, long enough that fast requests
@@ -746,6 +547,126 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
         },
     );
+}
+
+/// The account's avatar and the menu it opens, at the foot of the rail.
+pub(super) fn account(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    // Account.
+    let (name, avatar) = app
+        .user
+        .as_ref()
+        .map(|user| {
+            (
+                user.name().to_string(),
+                pick_image(&user.images, app.art_px(28.0)).map(str::to_string),
+            )
+        })
+        .unwrap_or_default();
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(AVATAR_SIZE), Sense::click());
+    let account_label = if name.is_empty() {
+        gettext(locale, "Account")
+    } else {
+        name.as_str().into()
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &account_label)
+    });
+    if ui.is_rect_visible(rect) {
+        let fill = if response.hovered() || response.has_focus() {
+            palette.surface_hover
+        } else {
+            palette.surface
+        };
+        ui.painter().circle_filled(rect.center(), 18.0, fill);
+        let inner = egui::Rect::from_center_size(rect.center(), Vec2::splat(28.0));
+        match avatar.as_deref() {
+            Some(url) => super::widgets::paint_cover(
+                ui,
+                &palette,
+                Some(url),
+                inner,
+                14.0,
+                Icon::User,
+                Some(app.backend.art()),
+            ),
+            None => {
+                let initial = name
+                    .chars()
+                    .next()
+                    .unwrap_or('?')
+                    .to_uppercase()
+                    .to_string();
+                ui.painter()
+                    .circle_filled(inner.center(), 14.0, palette.accent);
+                ui.painter().text(
+                    inner.center(),
+                    egui::Align2::CENTER_CENTER,
+                    initial,
+                    theme::bold(13.0),
+                    palette.on_accent,
+                );
+            }
+        }
+    }
+    theme::focus_ring(ui, &response);
+    let response = response.on_hover_text(&name);
+    let anchor = account_menu_anchor(response.rect, ui.ctx().pixels_per_point());
+    fastframe_ui::Menu::new()
+        .min_width(ACCOUNT_MENU_WIDTH)
+        .max_width(ACCOUNT_MENU_WIDTH)
+        .placement(fastframe_ui::PopoverPlacement::TopStart)
+        .show_beside(&response, anchor, |menu| {
+            let ui = menu.ui();
+            ui.add_space(4.0);
+            // The plan sits right under the name, as one block:
+            // a row of its own each would put a control's height
+            // between them (#1038).
+            ui.horizontal(|ui| {
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    theme::text(ui, &name, theme::semibold(14.0), palette.text);
+                    if let Some(product) = app.user.as_ref().and_then(|user| user.product.clone()) {
+                        theme::text(
+                            ui,
+                            capitalize(&product),
+                            theme::regular(12.0),
+                            palette.secondary,
+                        );
+                    }
+                });
+            });
+            let ui = menu;
+            super::widgets::menu_separator(ui, &palette);
+            if super::widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Settings),
+                &gettext(locale, "Settings"),
+            ) {
+                app.actions.push(Action::Open(Page::Settings));
+            }
+            if super::widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::Info),
+                &gettext(locale, "Keyboard shortcuts"),
+            ) {
+                app.actions
+                    .push(Action::ShowDialog(crate::model::Dialog::Shortcuts));
+            }
+            super::widgets::menu_separator(ui, &palette);
+            if super::widgets::menu_item(
+                ui,
+                &palette,
+                Some(Icon::LogOut),
+                &gettext(locale, "Sign out"),
+            ) {
+                app.actions.push(Action::SignOut);
+            }
+        });
 }
 
 fn capitalize(text: &str) -> String {
@@ -821,7 +742,15 @@ mod topbar_fit_tests {
         assert!(topbar_fit(1400.0, RIGHT_CONTROLS_WIDTH, DEVICE, CHIP).labels);
         // The 1080 px window of the report that started this.
         assert!(topbar_fit(952.0, RIGHT_CONTROLS_WIDTH, DEVICE + UPDATE, CHIP * 2.0).labels);
-        assert!(!topbar_fit(NARROWEST_BAR, RIGHT_CONTROLS_WIDTH, DEVICE, CHIP).labels);
+        assert!(
+            !topbar_fit(
+                NARROWEST_BAR,
+                RIGHT_CONTROLS_WIDTH,
+                DEVICE + UPDATE,
+                CHIP * 2.0
+            )
+            .labels
+        );
     }
 
     /// At the least width the panels leave it, the bar still holds the
@@ -841,24 +770,23 @@ mod topbar_fit_tests {
     /// as it takes, and never while everything fits.
     #[test]
     fn a_bar_below_its_least_width_leaves_out_what_does_not_fit() {
-        let button = ICON_BUTTON_SIZE + ITEM_SPACING;
         let spinner = SPINNER_SIZE + ITEM_SPACING;
-        let widths = [button, button, button, spinner, CHIP, CHIP, 0.0];
+        let widths = [spinner, CHIP, CHIP, 0.0];
         let all: f32 = widths.iter().sum();
         let needed = least_width_after(0.0);
         assert_eq!(controls_to_drop(needed, needed, widths), 0);
         assert_eq!(controls_to_drop(needed - 1.0, needed, widths), 1);
-        assert_eq!(controls_to_drop(needed - 40.0, needed, widths), 2);
+        assert_eq!(controls_to_drop(needed - 20.0, needed, widths), 2);
         // A control that is away gives nothing back.
-        let no_visualizer = [button, 0.0, button, spinner, CHIP, CHIP, 0.0];
-        assert_eq!(controls_to_drop(needed - 40.0, needed, no_visualizer), 3);
+        let no_spinner = [0.0, CHIP, CHIP, 0.0];
+        assert_eq!(controls_to_drop(needed - 20.0, needed, no_spinner), 2);
         // The offline sign stays while leaving out the rest is enough.
         assert_eq!(
             controls_to_drop(needed - all + ITEM_SPACING, needed, widths),
-            6
+            3
         );
-        assert_eq!(controls_to_drop(needed - all, needed, widths), 7);
-        assert_eq!(controls_to_drop(0.0, needed, widths), 7);
+        assert_eq!(controls_to_drop(needed - all, needed, widths), 4);
+        assert_eq!(controls_to_drop(0.0, needed, widths), 4);
     }
 
     #[test]

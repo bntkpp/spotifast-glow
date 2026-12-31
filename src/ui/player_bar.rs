@@ -14,6 +14,16 @@ use super::widgets::{PlaylistChecks, SliderEvent, thin_slider, thin_slider_at};
 
 /// How much of the playing art's tint the bar's fill carries.
 const TINT_STRENGTH: f32 = 0.12;
+/// The gap between the floating card and the window's edges, and above it.
+const CARD_MARGIN: i8 = 8;
+const CARD_MARGIN_TOP: i8 = 6;
+/// The card's own side padding and its corners.
+const CARD_PADDING: i8 = 16;
+const CARD_RADIUS: u8 = 18;
+/// The playing cover's side.
+const COVER: f32 = 64.0;
+/// The play button's diameter.
+const PLAY_DISC: f32 = 40.0;
 /// How long the bar takes to cross over to a new song's tint.
 const TINT_FADE_SECONDS: f32 = 0.45;
 const TINT_SESSION_ID: &str = "player-bar-tint-session";
@@ -51,17 +61,42 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
-        .frame(
-            Frame::new()
-                .fill(fill)
-                .inner_margin(Margin::symmetric(16, 0)),
-        )
+        .frame(Frame::new().inner_margin(Margin {
+            // The rail already keeps the card off the window's edge.
+            left: if app.lyrics_fullscreen.is_some() {
+                CARD_MARGIN + CARD_PADDING
+            } else {
+                CARD_PADDING
+            },
+            right: CARD_MARGIN + CARD_PADDING,
+            top: CARD_MARGIN_TOP,
+            bottom: CARD_MARGIN,
+        }))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let now = app.now_playing();
-            // The whole bar, margins included, behind everything else.
-            let behind = rect.expand2(vec2(16.0, 0.0));
-            if visualizer(app, ui, behind, now.as_ref()) {
+            // The whole card, padding included, behind everything else.
+            let behind = rect.expand2(vec2(f32::from(CARD_PADDING), 0.0));
+            let corner = egui::CornerRadius::same(CARD_RADIUS);
+            ui.painter().rect_filled(behind, corner, fill);
+            // Brighter than behind the window, as through a pane of glass.
+            if let Some(glow) = super::lyrics::glow(app, ui.ctx()) {
+                let tint = if palette.dark {
+                    Color32::from_rgba_premultiplied(62, 62, 62, 110)
+                } else {
+                    Color32::WHITE.gamma_multiply(0.25)
+                };
+                super::lyrics::paint_glow(ui, glow, behind, corner, tint);
+            }
+            ui.painter().rect_stroke(
+                behind,
+                corner,
+                egui::Stroke::new(1.0, palette.text.gamma_multiply(0.16)),
+                egui::StrokeKind::Inside,
+            );
+            // Kept clear of the rounded corners, which it would square off.
+            let vis_rect = behind.shrink2(vec2(f32::from(CARD_RADIUS), 1.0));
+            if visualizer(app, ui, vis_rect, now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
             // Its empty space is the visualizer's control, as Winamp's
@@ -78,11 +113,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if empty.as_ref().is_some_and(egui::Response::clicked) {
                 app.actions.push(Action::CyclePlayerBarVis);
             }
-            ui.painter().hline(
-                rect.x_range(),
-                rect.top() + 0.5,
-                egui::Stroke::new(1.0, palette.outline),
-            );
             let width = rect.width();
             let side = (width * 0.3).clamp(200.0, 420.0);
             let cy = rect.center().y;
@@ -422,10 +452,13 @@ fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Col
 fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option<&NowPlaying>) {
     let palette = app.palette;
     let cy = region.center().y;
-    let cover_rect = Rect::from_min_size(pos2(region.left() + 4.0, cy - 28.0), Vec2::splat(56.0));
+    let cover_rect = Rect::from_min_size(
+        pos2(region.left() - 3.0, cy - COVER / 2.0),
+        Vec2::splat(COVER),
+    );
 
     let Some(now) = now else {
-        super::widgets::paint_cover(ui, &palette, None, cover_rect, 6.0, Icon::Music, None);
+        super::widgets::paint_cover(ui, &palette, None, cover_rect, 10.0, Icon::Music, None);
         let text_left = cover_rect.right() + 12.0;
         let text_rect = Rect::from_min_size(
             pos2(text_left, cy - 17.0),
@@ -459,7 +492,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         "player-bar",
         app.small_art(now, cover_rect.width()),
         cover_rect,
-        6.0,
+        10.0,
     );
     let song = app.now_playing_item();
     let drag_sense = if song.is_some() {
@@ -766,7 +799,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
 
 /// The transport's button widths: icon buttons occupy icon size + 12; the
 /// disc is 36.
-const TRANSPORT_WIDTHS: [f32; 5] = [29.0, 30.0, 36.0, 30.0, 29.0];
+const TRANSPORT_WIDTHS: [f32; 5] = [29.0, 30.0, PLAY_DISC, 30.0, 29.0];
 const TRANSPORT_GAP: f32 = 10.0;
 
 /// The transport's buttons from Shuffle to Repeat, centred in the bar.
@@ -798,8 +831,8 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     // centre each widget in the row height known when it is added, which
     // left earlier icons riding high next to the play disc.
     //
-    // The buttons row (36) and the progress row (~15, after a 6px gap) form
-    // one cluster, centred as a group in the 88px bar: the buttons sit 8px
+    // The buttons row (40) and the progress row (~15, after a 4px gap) form
+    // one cluster, centred as a group in the 90px card: the buttons sit 8px
     // above the bar's midline and the progress row 23px below it. Measured
     // on screen this puts equal breathing room above and beneath the
     // cluster.
@@ -817,7 +850,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     let widths = TRANSPORT_WIDTHS;
     let mut x = region.center().x - transport_width() / 2.0;
     let mut slot = |width: f32| {
-        let rect = Rect::from_center_size(pos2(x + width / 2.0, cy), vec2(width, 36.0));
+        let rect = Rect::from_center_size(pos2(x + width / 2.0, cy), vec2(width, PLAY_DISC));
         x += width + TRANSPORT_GAP;
         rect
     };
@@ -881,7 +914,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         let mut cell = centered(ui, disc);
         theme::circle_spinner(
             &mut cell,
-            36.0,
+            PLAY_DISC,
             palette.text,
             palette.window,
             &gettext(app.locale, "Loading…"),
@@ -892,16 +925,15 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         } else {
             Icon::PlayFilled
         };
-        let hover = palette.text_hover();
         let id = transport_id(ui, "play");
         if theme::circle_button_in_cell(
             ui,
             id,
             disc,
             icon,
-            36.0,
+            PLAY_DISC,
             palette.text,
-            hover,
+            palette.text_hover(),
             palette.window,
             &if playing {
                 gettext(app.locale, "Pause")
@@ -966,7 +998,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         app.actions.push(Action::CycleRepeat);
     }
 
-    // Progress row, just below the buttons (disc bottom + 6px gap + half of
+    // Progress row, just below the buttons (disc bottom + 4px gap + half of
     // the time text's line height).
     let row_cy = cy + 31.0;
     let slider_width = (region.width() - 120.0).clamp(120.0, 620.0);
@@ -1214,7 +1246,14 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
     )
     .clicked()
     {
-        app.actions.push(Action::ToggleLyricsPanel);
+        // The lyrics open large; the side panel stays on its shortcut (L).
+        app.actions.push(
+            if app.show_lyrics_panel || app.lyrics_fullscreen.is_some() {
+                Action::ToggleLyricsPanel
+            } else {
+                Action::SetLyricsFullscreen(true)
+            },
+        );
     }
 }
 

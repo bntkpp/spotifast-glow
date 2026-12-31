@@ -4476,3 +4476,7 @@ msgstr ""
 
 #~ msgid "min"
 #~ msgstr "хв"
+
+#: src/ui/home.rs
+msgid "Music"
+msgstr "Музика"
